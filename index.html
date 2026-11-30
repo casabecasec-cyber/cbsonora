@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SONARA · Separador de pistas y notas musicales</title>
+<meta name="description" content="Separa voz, batería, bajo e instrumentos de cualquier canción y visualiza sus notas, acordes, tonalidad y tempo.">
+<meta name="theme-color" content="#0b0f1a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='1' stop-color='%23a78bfa'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230b0f1a'/%3E%3Cg fill='url(%23g)'%3E%3Crect x='12' y='26' width='6' height='12' rx='3'/%3E%3Crect x='22' y='16' width='6' height='32' rx='3'/%3E%3Crect x='32' y='10' width='6' height='44' rx='3'/%3E%3Crect x='42' y='20' width='6' height='24' rx='3'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo"><span></span><span></span><span></span><span></span></div>
+    <div><b>SONARA</b><small>Studio</small></div>
+  </div>
+  <div class="song-title" id="songTitle"></div>
+  <div class="top-actions">
+    <button class="btn ghost" id="btnNew" hidden title="Abrir otra canción">＋<span class="tl"> Nueva</span></button>
+    <button class="btn primary" id="btnSeparate" hidden>✦<span class="tl"> Separar</span><span class="tl2"> pistas</span></button>
+    <div class="menu-wrap" id="exportWrap" hidden>
+      <button class="btn ghost" id="btnExport">⇩<span class="tl"> Exportar</span></button>
+      <div class="menu" id="exportMenu">
+        <button data-exp="mix">Mezcla actual (WAV)</button>
+        <button data-exp="stems">Todas las pistas (WAV)</button>
+        <button data-exp="midi">Notas (MIDI)</button>
+        <button data-exp="chords">Acordes (TXT)</button>
+      </div>
+    </div>
+    <button class="btn icon" id="btnSettings" title="Ajustes">⚙</button>
+  </div>
+</header>
+
+<main>
+  <!-- BIENVENIDA -->
+  <section id="welcome" class="welcome">
+    <div class="hero">
+      <h1>Separa cada instrumento.<br><span class="grad">Ve cada nota.</span></h1>
+      <p>Carga una canción y obtén voz, batería, bajo e instrumentos por separado. Mira las notas en un piano roll y un pentagrama, los acordes con diagramas de guitarra y piano, la tonalidad y el tempo.</p>
+    </div>
+    <label class="drop" id="drop">
+      <input type="file" id="fileInput" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aac" hidden>
+      <div class="drop-icon">♫</div>
+      <div class="drop-title">Arrastra tu canción aquí</div>
+      <div class="drop-sub">o toca para elegir un archivo · MP3, WAV, M4A, FLAC, OGG</div>
+    </label>
+    <div class="features">
+      <div class="feat"><i>🎤</i><b>Separación de pistas</b><span>Voz, batería, bajo, otros y, con IA, guitarra y piano.</span></div>
+      <div class="feat"><i>🎚</i><b>Mezclador</b><span>Volumen, paneo, solo y silencio por pista. Modo karaoke.</span></div>
+      <div class="feat"><i>🎼</i><b>Notas musicales</b><span>Piano roll, pentagrama y exportación MIDI.</span></div>
+      <div class="feat"><i>🎸</i><b>Acordes</b><span>Detección automática con diagramas de guitarra y piano.</span></div>
+      <div class="feat"><i>⏱</i><b>Tempo y tonalidad</b><span>BPM, rejilla de pulsos y tonalidad estimada.</span></div>
+      <div class="feat"><i>🔁</i><b>Práctica</b><span>Bucle A‑B, velocidad variable y transposición de acordes.</span></div>
+    </div>
+    <p class="privacy">🔒 El modo local procesa todo en tu dispositivo; tu audio no sale de tu navegador.</p>
+  </section>
+
+  <!-- ESTUDIO -->
+  <section id="studio" class="studio" hidden>
+    <div class="overview card">
+      <div class="ov-info">
+        <div class="chips" id="infoChips"></div>
+        <div class="hint">Toca para ir · arrastra para crear un bucle</div>
+      </div>
+      <div class="ov-wrap" id="ovWrap">
+        <canvas id="ovCanvas"></canvas>
+        <div class="loop-region" id="loopRegion" hidden></div>
+        <div class="playhead" id="ovHead"></div>
+      </div>
+      <canvas id="chordStrip" class="chord-strip"></canvas>
+    </div>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="mixer" class="active">🎚 Mezclador</button>
+      <button data-tab="notes">🎼 Notas</button>
+      <button data-tab="chords">🎸 Acordes</button>
+    </nav>
+
+    <div class="tab-pane" id="tab-mixer">
+      <div class="presets" id="presets">
+        <span class="lbl">Rápido:</span>
+        <button data-preset="all">Todo</button>
+        <button data-preset="karaoke">🎤 Karaoke (sin voz)</button>
+        <button data-preset="acapella">Solo voz</button>
+        <button data-preset="nodrums">Sin batería</button>
+        <button data-preset="nobass">Sin bajo</button>
+        <button data-preset="rhythm">Solo ritmo</button>
+      </div>
+      <div class="stems" id="stems"></div>
+      <div class="sep-banner card" id="sepBanner">
+        <div><b>Esta es la pista original.</b> Separa la canción para obtener voz, batería, bajo e instrumentos por separado.</div>
+        <button class="btn primary" id="btnSeparate2">✦ Separar pistas</button>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="tab-notes" hidden>
+      <div class="toolbar">
+        <label>Pista <select id="noteSrc"></select></label>
+        <label>Modo <select id="noteMode">
+          <option value="auto">Automático</option>
+          <option value="mono">Melodía (una nota)</option>
+          <option value="poly">Polifónico (acordes)</option>
+        </select></label>
+        <label>Zoom <input type="range" id="noteZoom" min="40" max="420" value="150"></label>
+        <label class="chk"><input type="checkbox" id="showHeat" checked> Espectro</label>
+        <label class="chk"><input type="checkbox" id="followNotes" checked> Seguir</label>
+        <button class="btn small ghost" id="btnMidi">⇩ MIDI</button>
+      </div>
+      <div class="roll-wrap card">
+        <canvas id="rollCanvas"></canvas>
+        <div class="roll-status" id="rollStatus"></div>
+      </div>
+      <div class="now-notes" id="nowNotes"></div>
+      <div class="staff-wrap card">
+        <div class="staff-head"><b>Pentagrama</b><span>notación proporcional · la línea marca el instante actual</span></div>
+        <canvas id="staffCanvas"></canvas>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="tab-chords" hidden>
+      <div class="chord-top">
+        <div class="card chord-now">
+          <div class="cn-label">Acorde actual</div>
+          <div class="cn-name" id="cnName">—</div>
+          <div class="cn-notes" id="cnNotes"></div>
+          <div class="cn-next" id="cnNext"></div>
+        </div>
+        <div class="card diag"><div class="diag-title">Guitarra</div><div id="cnGuitar"></div></div>
+        <div class="card diag"><div class="diag-title">Piano</div><div id="cnPiano"></div></div>
+      </div>
+      <div class="card chord-tools">
+        <div class="chips" id="keyChips"></div>
+        <div class="transpose">
+          <span>Transponer</span>
+          <button class="btn small ghost" id="trDown">−</button>
+          <b id="trVal">0</b>
+          <button class="btn small ghost" id="trUp">＋</button>
+          <span class="capo" id="capoHint"></span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="sec-title">Progresión <small>toca un acorde para ir a ese momento</small></div>
+        <div class="chord-timeline" id="chordTimeline"></div>
+      </div>
+      <div class="card">
+        <div class="sec-title">Acordes de la canción</div>
+        <div class="chord-grid" id="chordGrid"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- TRANSPORTE -->
+<footer class="transport" id="transport" hidden>
+  <div class="tr-left">
+    <button class="tbtn" id="btnBack" title="−5 s (←)">⟲</button>
+    <button class="tbtn play" id="btnPlay" title="Reproducir (espacio)">▶</button>
+    <button class="tbtn" id="btnFwd" title="+5 s (→)">⟳</button>
+    <div class="time"><span id="tCur">0:00</span><em>/</em><span id="tDur">0:00</span></div>
+  </div>
+  <div class="tr-mid">
+    <div class="loop-ctl">
+      <button class="pill" id="btnA">A</button>
+      <button class="pill" id="btnB">B</button>
+      <button class="pill" id="btnLoop" title="Activar/desactivar bucle">🔁</button>
+    </div>
+    <label class="speed">Velocidad <input type="range" id="speed" min="0.5" max="1.5" step="0.05" value="1"><b id="speedVal">1.00×</b></label>
+  </div>
+  <div class="tr-right">
+    <label class="vol">🔊 <input type="range" id="master" min="0" max="1.5" step="0.01" value="1"></label>
+    <canvas id="meter" width="60" height="28"></canvas>
+  </div>
+</footer>
+
+<!-- DIÁLOGO SEPARACIÓN -->
+<dialog id="sepDialog" class="dlg">
+  <form method="dialog">
+    <h2>Separar pistas</h2>
+    <p class="muted">Elige el motor de separación.</p>
+    <div class="engines">
+      <label class="engine">
+        <input type="radio" name="engine" value="local" checked>
+        <div>
+          <b>⚡ Local · en tu navegador</b>
+          <span>Rápido, gratis y privado. Algoritmo DSP (armónico/percusivo + canal central). Ideal para practicar y sacar acordes; la separación es más aproximada que la IA.</span>
+          <em>4 pistas: voz · batería · bajo · otros</em>
+        </div>
+      </label>
+      <label class="engine">
+        <input type="radio" name="engine" value="cloud">
+        <div>
+          <b>✦ IA en la nube · Demucs</b>
+          <span>Calidad tipo Moises (red neuronal Hybrid Transformer Demucs). Requiere token de Replicate y tarda ~1–3 min.</span>
+          <select id="cloudModel">
+            <option value="htdemucs">4 pistas · htdemucs (recomendado)</option>
+            <option value="htdemucs_ft">4 pistas · htdemucs_ft (mejor, ~4× más lento)</option>
+            <option value="htdemucs_6s">6 pistas · + guitarra y piano</option>
+          </select>
+          <em id="cloudStatus">Comprobando configuración…</em>
+        </div>
+      </label>
+    </div>
+    <details class="adv">
+      <summary>Ajustes del modo local</summary>
+      <label>Enfoque de voz <input type="range" id="optVocal" min="2" max="16" step="1" value="8"><b id="optVocalV">8</b></label>
+      <label>Corte de bajo (Hz) <input type="range" id="optBass" min="120" max="350" step="10" value="220"><b id="optBassV">220</b></label>
+    </details>
+    <div class="dlg-actions">
+      <button class="btn ghost" value="cancel">Cancelar</button>
+      <button class="btn primary" value="ok" id="sepGo">Separar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- AJUSTES -->
+<dialog id="setDialog" class="dlg">
+  <form method="dialog">
+    <h2>Ajustes</h2>
+    <label class="field">Nomenclatura de notas
+      <select id="setNotation">
+        <option value="latin">Latina (Do, Re, Mi…)</option>
+        <option value="anglo">Anglosajona (C, D, E…)</option>
+      </select>
+    </label>
+    <label class="field">Token de Replicate (opcional)
+      <input type="password" id="setToken" placeholder="r8_…" autocomplete="off">
+      <small>Solo necesario si no configuraste <code>REPLICATE_API_TOKEN</code> en Netlify. Se guarda únicamente en este navegador.</small>
+    </label>
+    <div class="shortcuts">
+      <b>Atajos:</b> <kbd>Espacio</kbd> reproducir · <kbd>←</kbd><kbd>→</kbd> ±5 s · <kbd>A</kbd>/<kbd>B</kbd> puntos de bucle · <kbd>L</kbd> bucle · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> pestañas
+    </div>
+    <div class="dlg-actions">
+      <button class="btn primary" value="ok">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="busy" id="busy" hidden>
+  <div class="busy-card">
+    <div class="spinner"></div>
+    <b id="busyTitle">Procesando…</b>
+    <span id="busySub"></span>
+    <div class="bar"><i id="busyBar"></i></div>
+    <button class="btn ghost small" id="busyCancel" hidden>Cancelar</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
