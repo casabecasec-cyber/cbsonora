@@ -430,7 +430,8 @@ function checkAICache() {
     const need = [m, $('#aiHQ').checked ? 'ftv' : null].filter(Boolean);
     const mb = { '6s': 136, '4s': 166, ftv: 166 };
     const missing = need.filter(k => !c[k]);
-    const speed = e.data.threads > 1 ? `${e.data.threads} hilos` : '1 hilo';
+    S.hasGPU = e.data.gpu;
+    const speed = e.data.gpu ? 'acelerado con tarjeta gráfica' : (e.data.threads > 1 ? `procesador · ${e.data.threads} hilos` : 'procesador · 1 hilo');
     const lowMem = navigator.deviceMemory && navigator.deviceMemory < 4;
     if (lowMem) el.classList.add('bad');
     el.textContent = (lowMem ? '⚠ Poca memoria en este equipo: podría fallar. ' : '') + (missing.length ? `Primera vez: descarga única de ${missing.reduce((a, k) => a + mb[k], 0)} MB · luego queda guardado · ${speed}` : `✓ Modelo ya descargado · ${speed}`);
@@ -439,36 +440,63 @@ function checkAICache() {
   w.addEventListener('message', h);
   w.postMessage({ type: 'check' });
 }
-function separateBrowserAI() {
-  return new Promise(async (res, rej) => {
+function aiAttempts() {
+  const list = [];
+  if (S.hasGPU) list.push({ ep: 'webgpu', opt: 'basic', name: 'tarjeta gráfica' });
+  list.push({ ep: 'wasm', opt: 'disabled', name: 'procesador (bajo consumo)' });
+  list.push({ ep: 'wasm', opt: 'disabled', threads: 1, name: 'procesador · 1 hilo' });
+  return list;
+}
+async function separateBrowserAI() {
+  let buf = S.original;
+  if (buf.sampleRate !== 44100) { busy('Preparando audio…', 'Convirtiendo a 44.1 kHz', null); buf = await resampleStereo(buf, 44100); }
+  const attempts = aiAttempts();
+  let lastErr = null;
+  for (let i = 0; i < attempts.length; i++) {
     try {
-      let buf = S.original;
-      if (buf.sampleRate !== 44100) { busy('Preparando audio…', 'Convirtiendo a 44.1 kHz', null); buf = await resampleStereo(buf, 44100); }
-      const L = buf.getChannelData(0).slice(), R = (buf.numberOfChannels > 1 ? buf.getChannelData(1) : buf.getChannelData(0)).slice();
-      const w = getDemucsWorker();
-      const model = $('#aiModel').value, hq = $('#aiHQ').checked;
-      let cancelled = false;
-      const cancel = () => { cancelled = true; w.terminate(); demucsW = null; busy(false); rej(new Error('cancelado')); };
-      busy('IA en tu navegador', 'Preparando el modelo…', 0, cancel);
-      const h = e => {
-        const d = e.data; if (cancelled) return;
-        if (d.type === 'download') busy('Descargando modelo de IA (solo la primera vez)', `${d.label} · ${(d.got / 1e6).toFixed(0)} de ${(d.total / 1e6).toFixed(0)} MB`, d.got / d.total, cancel);
-        else if (d.type === 'status') busy('IA en tu navegador', d.text, null, cancel);
-        else if (d.type === 'warn') toast(d.text, 6000);
-        else if (d.type === 'progress') busy('Separando con IA (HT-Demucs)…', `${d.label} · bloque ${d.chunk}/${d.chunks} · quedan ~${fmtEta(d.eta)}`, d.p, cancel);
-        else if (d.type === 'done') {
-          w.removeEventListener('message', h);
-          const stems = {};
-          for (const [k, [a, b]] of Object.entries(d.stems)) {
-            let e2 = 0; for (let i = 0; i < a.length; i += 64) e2 += a[i] * a[i] + b[i] * b[i];
-            if (e2 > 1e-6 || ['vocals', 'drums', 'bass', 'other'].includes(k)) stems[k] = buildBuffer(a, b, 44100);
-          }
-          res(stems);
-        } else if (d.type === 'error') { w.removeEventListener('message', h); w.terminate(); demucsW = null; rej(new Error(d.message)); }
-      };
-      w.addEventListener('message', h);
-      w.postMessage({ type: 'run', L, R, model, hqVocals: hq, overrides: window.SONARA_MODEL_OVERRIDES || {} }, [L.buffer, R.buffer]);
-    } catch (e) { rej(e); }
+      const stems = await runAIAttempt(buf, attempts[i]);
+      if (i > 0) toast(`✓ Separado usando ${attempts[i].name}`, 4000);
+      return stems;
+    } catch (e) {
+      if (e.message === 'cancelado') throw e;
+      lastErr = e; console.warn('Intento IA fallido', attempts[i], e);
+      if (/descargar el modelo|conexión/i.test(e.message)) throw e;
+      if (i < attempts.length - 1) busy('Reintentando…', `Cambiando a ${attempts[i + 1].name}`, null);
+    }
+  }
+  if (/bad_alloc|memory|memoria|allocat/i.test(lastErr?.message || '')) throw new Error('Tu navegador no tiene memoria suficiente para el modelo de IA. Cierra otras pestañas, usa Chrome/Edge en computadora, o prueba «IA en la nube».');
+  throw lastErr;
+}
+function runAIAttempt(buf, att) {
+  return new Promise((res, rej) => {
+    if (demucsW) { demucsW.terminate(); demucsW = null; } // proceso limpio en cada intento
+    const w = getDemucsWorker();
+    const L = buf.getChannelData(0).slice(), R = (buf.numberOfChannels > 1 ? buf.getChannelData(1) : buf.getChannelData(0)).slice();
+    const model = $('#aiModel').value, hq = $('#aiHQ').checked;
+    let cancelled = false, engineLabel = att.name;
+    const cancel = () => { cancelled = true; w.terminate(); demucsW = null; busy(false); rej(new Error('cancelado')); };
+    busy('IA en tu navegador', 'Preparando el modelo…', 0, cancel);
+    const h = e => {
+      const d = e.data; if (cancelled) return;
+      if (d.type === 'download') busy('Descargando modelo de IA (solo la primera vez)', `${d.label} · ${(d.got / 1e6).toFixed(0)} de ${(d.total / 1e6).toFixed(0)} MB`, d.got / d.total, cancel);
+      else if (d.type === 'status') busy('IA en tu navegador', d.text, null, cancel);
+      else if (d.type === 'engine') { engineLabel = d.label; console.info('SONARA motor IA:', d.ep); }
+      else if (d.type === 'warn') toast(d.text, 6000);
+      else if (d.type === 'progress') busy('Separando con IA (HT-Demucs)…', `${d.label} · ${engineLabel} · bloque ${d.chunk}/${d.chunks} · quedan ~${fmtEta(d.eta)}`, d.p, cancel);
+      else if (d.type === 'done') {
+        w.removeEventListener('message', h);
+        w.terminate(); demucsW = null; // libera la memoria del modelo
+        const stems = {};
+        for (const [k, [a, b]] of Object.entries(d.stems)) {
+          let e2 = 0; for (let i = 0; i < a.length; i += 64) e2 += a[i] * a[i] + b[i] * b[i];
+          if (e2 > 1e-6 || ['vocals', 'drums', 'bass', 'other'].includes(k)) stems[k] = buildBuffer(a, b, 44100);
+        }
+        res(stems);
+      } else if (d.type === 'error') { w.removeEventListener('message', h); w.terminate(); demucsW = null; rej(new Error(d.message)); }
+    };
+    w.addEventListener('message', h);
+    w.onerror = ev => { w.terminate(); demucsW = null; rej(new Error(ev.message || 'El proceso de IA se detuvo (posible falta de memoria)')); };
+    w.postMessage({ type: 'run', L, R, model, hqVocals: hq, ep: att.ep, opt: att.opt, threads: att.threads, overrides: window.SONARA_MODEL_OVERRIDES || {} }, [L.buffer, R.buffer]);
   });
 }
 const fmtEta = s => s > 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;

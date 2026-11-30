@@ -7,7 +7,8 @@ App web estática (Netlify) para separar una canción en **voz, batería, bajo y
   - 6 pistas: voz, batería, bajo, guitarra, piano y otros (modelo de 136 MB), o 4 pistas (166 MB).
   - Opción **voz de máxima calidad**: añade el modelo especializado *htdemucs_ft vocals* (+166 MB, ~2× tiempo).
   - Los modelos se descargan una sola vez desde Hugging Face (StemSplitio) y quedan guardados en la caché del navegador.
-  - Con los encabezados COOP/COEP de `netlify.toml` usa WASM multihilo (Chrome/Edge/Firefox); en Safari funciona con un hilo.
+  - Usa la **tarjeta gráfica (WebGPU)** si está disponible (Chrome/Edge): más rápido y sin agotar la memoria del navegador. Si no, usa el procesador en modo de bajo consumo, con reintento automático a un solo hilo.
+  - Con los encabezados COOP/COEP de `netlify.toml` el modo procesador usa varios hilos.
 - **Más instrumentos:** separar **coros** de la voz principal y dividir la batería en **bombo, caja/toms y platillos** (sobre las pistas limpias de la IA).
 - **IA en la nube:** Demucs vía Replicate (funciones de Netlify) para celulares o equipos lentos.
 - **Rápido (DSP):** algoritmo clásico sin descargas, para vistas previas.
@@ -45,7 +46,7 @@ Variables opcionales: `REPLICATE_MODEL` (por defecto `cjwbw/demucs`) y `REPLICAT
 ```
 index.html, styles.css, app.js     Interfaz y reproductor
 demucs-worker.js                   IA local HT-Demucs (ONNX Runtime Web)
-ort/                               ONNX Runtime Web 1.31 (WASM, MIT)
+ort/                               ONNX Runtime Web 1.31 (WebGPU + WASM, MIT); el .wasm va en 2 partes (<25 MB) para poder subirlo a GitHub
 sep-worker.js                      DSP rápido + división de coros y batería
 analysis-worker.js                 Acordes, tonalidad, tempo y notas (Web Worker)
 mp3-worker.js + vendor-lame.min.js Compresión MP3 antes de subir a la nube
