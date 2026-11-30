@@ -155,10 +155,80 @@ function separate(L, R, sr, opts, progress) {
   return { stems, mono };
 }
 
+
+/* División espectral genérica de una pista estéreo ya separada.
+ * maskFn(k, f, Lr, Li, Rr, Ri, out) escribe en out[] la ganancia de cada sub-pista (suma = 1). */
+function stftSplit(L, R, sr, nOut, maskFn, progress) {
+  const N = 2048, hop = 512, B = N / 2 + 1, len = L.length;
+  const fft = makeFFT(N);
+  const win = new Float64Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N);
+  const nFrames = Math.ceil((len + N) / hop);
+  const outs = []; for (let s = 0; s < nOut; s++) outs.push([new Float32Array(len), new Float32Array(len)]);
+  const re = new Float64Array(N), im = new Float64Array(N), ore = new Float64Array(N), oim = new Float64Array(N);
+  const Lr = new Float64Array(B), Li = new Float64Array(B), Rr = new Float64Array(B), Ri = new Float64Array(B);
+  const masks = []; for (let s = 0; s < nOut; s++) masks.push(new Float32Array(B));
+  const g = new Float32Array(nOut), norm = 1 / 1.5;
+  for (let t = 0; t < nFrames; t++) {
+    const start = t * hop - N;
+    for (let n = 0; n < N; n++) { const idx = start + n; if (idx >= 0 && idx < len) { re[n] = L[idx] * win[n]; im[n] = R[idx] * win[n]; } else { re[n] = 0; im[n] = 0; } }
+    fft(re, im, false);
+    for (let k = 0; k < B; k++) {
+      const nk = (N - k) % N, zr = re[k], zi = im[k], wr = re[nk], wi = im[nk];
+      Lr[k] = (zr + wr) * 0.5; Li[k] = (zi - wi) * 0.5; Rr[k] = (zi + wi) * 0.5; Ri[k] = (wr - zr) * 0.5;
+      maskFn(k, k * sr / N, Lr[k], Li[k], Rr[k], Ri[k], g, t);
+      for (let s = 0; s < nOut; s++) masks[s][k] = g[s];
+    }
+    for (let s = 0; s < nOut; s++) {
+      const m = masks[s];
+      for (let k = 0; k < B; k++) {
+        const gg = m[k], yLr = Lr[k] * gg, yLi = Li[k] * gg, yRr = Rr[k] * gg, yRi = Ri[k] * gg;
+        ore[k] = yLr - yRi; oim[k] = yLi + yRr;
+        if (k > 0 && k < N / 2) { ore[N - k] = yLr + yRi; oim[N - k] = yRr - yLi; }
+      }
+      fft(ore, oim, true);
+      const [oL, oR] = outs[s];
+      for (let n = 0; n < N; n++) { const idx = start + n; if (idx >= 0 && idx < len) { const w = win[n] * norm; oL[idx] += ore[n] * w; oR[idx] += oim[n] * w; } }
+    }
+    if ((t & 255) === 0) progress(t / nFrames);
+  }
+  progress(1);
+  return outs;
+}
+
+/* Voz principal (centro) vs coros (laterales/estéreo) sobre la pista de voz limpia */
+function splitVocals(L, R, sr, progress) {
+  const B = 1025; const prev = new Float32Array(B);
+  return stftSplit(L, R, sr, 2, (k, f, lr, li, rr, ri, g) => {
+    const a2 = lr * lr + li * li, b2 = rr * rr + ri * ri;
+    const s = 2 * (lr * rr + li * ri) / (a2 + b2 + 1e-12);
+    let c = s > 0 ? s * s * s * s * s * s : 0;
+    c = 0.5 * c + 0.5 * prev[k]; prev[k] = c;
+    g[0] = c; g[1] = 1 - c;
+  }, progress);
+}
+
+/* Batería: bombo (graves), caja/toms (medios) y platillos/hi-hat (agudos) */
+function splitDrums(L, R, sr, progress) {
+  return stftSplit(L, R, sr, 3, (k, f, lr, li, rr, ri, g) => {
+    const kick = 1 / (1 + Math.pow(f / 140, 6));
+    const cym = 1 / (1 + Math.pow(5500 / Math.max(f, 1), 4));
+    const kk = kick * (1 - cym), cc = cym * (1 - kick);
+    g[0] = kk; g[2] = cc; g[1] = Math.max(0, 1 - kk - cc);
+  }, progress);
+}
+
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof module === 'undefined') {
   self.onmessage = (e) => {
-    const { L, R, sr, opts } = e.data;
+    const { L, R, sr, opts, op } = e.data;
     try {
+      if (op === 'vocals' || op === 'drums') {
+        const outs = (op === 'vocals' ? splitVocals : splitDrums)(L, R, sr, p => self.postMessage({ type: 'progress', p }));
+        const names = op === 'vocals' ? ['vocals', 'backing'] : ['kick', 'snare', 'cymbals'];
+        const stems = {}; const tr = [];
+        outs.forEach(([a, b], i) => { stems[names[i]] = [a, b]; tr.push(a.buffer, b.buffer); });
+        self.postMessage({ type: 'done', stems }, tr);
+        return;
+      }
       const res = separate(L, R, sr, opts || {}, p => self.postMessage({ type: 'progress', p }));
       const transfers = [];
       Object.values(res.stems).forEach(([a, b]) => transfers.push(a.buffer, b.buffer));
@@ -168,4 +238,4 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typ
     }
   };
 }
-if (typeof module !== 'undefined') module.exports = { separate, makeFFT };
+if (typeof module !== 'undefined') module.exports = { separate, makeFFT, splitVocals, splitDrums };

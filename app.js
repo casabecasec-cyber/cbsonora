@@ -11,14 +11,19 @@ const fmt1 = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60); retur
 
 const STEM_META = {
   vocals: { label: 'Voz', icon: '🎤', color: '#f472b6', desc: 'Voz principal y coros' },
+  backing: { label: 'Coros', icon: '👥', color: '#fb7185', desc: 'Voces de fondo y dobles' },
   drums: { label: 'Batería', icon: '🥁', color: '#f59e0b', desc: 'Percusión y golpes' },
+  kick: { label: 'Bombo', icon: '🥁', color: '#f59e0b', desc: 'Bombo y golpes graves' },
+  snare: { label: 'Caja y toms', icon: '🪘', color: '#fbbf24', desc: 'Caja, toms y percusión media' },
+  cymbals: { label: 'Platillos', icon: '🔔', color: '#fde68a', desc: 'Hi-hat, crash y ride' },
   bass: { label: 'Bajo', icon: '🎸', color: '#22d3ee', desc: 'Bajo y graves' },
   guitar: { label: 'Guitarra', icon: '🎸', color: '#34d399', desc: 'Guitarras' },
   piano: { label: 'Piano', icon: '🎹', color: '#60a5fa', desc: 'Piano y teclados' },
   other: { label: 'Otros', icon: '🎻', color: '#a78bfa', desc: 'Resto de instrumentos' },
   original: { label: 'Original', icon: '♫', color: '#94a3b8', note: '#22d3ee', desc: 'Mezcla completa' },
 };
-const ORDER = ['vocals', 'drums', 'bass', 'guitar', 'piano', 'other', 'original'];
+const ORDER = ['vocals', 'backing', 'drums', 'kick', 'snare', 'cymbals', 'bass', 'guitar', 'piano', 'other', 'original'];
+const VOCAL_IDS = ['vocals', 'backing'], DRUM_IDS = ['drums', 'kick', 'snare', 'cymbals'];
 const NAMES = {
   latin: { sharp: ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'], flat: ['Do', 'Reb', 'Re', 'Mib', 'Mi', 'Fa', 'Solb', 'Sol', 'Lab', 'La', 'Sib', 'Si'] },
   anglo: { sharp: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], flat: ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] },
@@ -241,7 +246,8 @@ function renderStems() {
   const box = $('#stems'); box.innerHTML = '';
   $('#sepBanner').hidden = S.separated;
   for (const t of S.engine.tracks) {
-    const m = STEM_META[t.id];
+    const m = { ...STEM_META[t.id] };
+    if (t.id === 'vocals' && S.stems.backing) { m.label = 'Voz principal'; m.desc = 'Voz solista (centro)'; }
     const row = document.createElement('div'); row.className = 'stem'; row.dataset.id = t.id;
     row.innerHTML = `
       <div class="stem-name"><div class="stem-ico" style="background:${m.color}22;color:${m.color}">${m.icon}</div>
@@ -282,11 +288,12 @@ function applyPreset(p) {
   if (!S.separated && p !== 'all') { toast('Primero separa las pistas ✦'); return; }
   const on = {
     all: id => id !== 'original' || !S.separated,
-    karaoke: id => id !== 'vocals' && id !== 'original',
-    acapella: id => id === 'vocals',
-    nodrums: id => id !== 'drums' && id !== 'original',
+    karaoke: id => !VOCAL_IDS.includes(id) && id !== 'original',
+    acapella: id => VOCAL_IDS.includes(id),
+    nodrums: id => !DRUM_IDS.includes(id) && id !== 'original',
     nobass: id => id !== 'bass' && id !== 'original',
-    rhythm: id => id === 'drums' || id === 'bass',
+    rhythm: id => DRUM_IDS.includes(id) || id === 'bass',
+    leadonly: id => id === 'vocals',
   }[p];
   S.engine.tracks.forEach(t => { t.solo = false; t.muted = !on(t.id); });
   S.engine.applyMix(); refreshStemStates();
@@ -376,7 +383,8 @@ function analysis(msg, transfers, onProgress) {
 
 async function runHarmony() {
   const harmBuf = S.separated ? mixBuffers([S.stems.bass, S.stems.other, S.stems.guitar, S.stems.piano]) : S.original;
-  const percBuf = S.separated && S.stems.drums ? S.stems.drums : S.original;
+  const drumBufs = DRUM_IDS.map(id => S.stems[id]).filter(Boolean);
+  const percBuf = S.separated && drumBufs.length ? (drumBufs.length === 1 ? drumBufs[0] : mixBuffers(drumBufs)) : S.original;
   try {
     const x = await toMono(harmBuf), perc = percBuf === harmBuf ? x.slice() : await toMono(percBuf);
     const r = await analysis({ type: 'harmony', x, perc, sr: 11025 }, [x.buffer, perc.buffer]);
@@ -397,6 +405,7 @@ async function openSeparate() {
   if (!S.original) return;
   const d = $('#sepDialog');
   d.showModal();
+  checkAICache();
   const st = $('#cloudStatus'); st.textContent = 'Comprobando configuración…'; st.classList.remove('bad');
   try {
     const r = await fetch('/.netlify/functions/status?ping=1', { headers: tokenHeader() });
@@ -407,6 +416,91 @@ async function openSeparate() {
   } catch { st.textContent = '⚠ Funciones de Netlify no disponibles (¿abriste el archivo localmente?)'; st.classList.add('bad'); }
 }
 function tokenHeader() { const t = localStorage.getItem('sonara.token'); return t ? { 'x-replicate-token': t } : {}; }
+
+let demucsW = null;
+function getDemucsWorker() { if (!demucsW) demucsW = new Worker('demucs-worker.js'); return demucsW; }
+function checkAICache() {
+  const el = $('#aiStatus'); el.classList.remove('bad');
+  el.textContent = 'Comprobando…';
+  let w;
+  try { w = getDemucsWorker(); } catch { el.textContent = '⚠ Tu navegador no admite este modo'; el.classList.add('bad'); return; }
+  const h = e => {
+    if (e.data.type !== 'check') return; w.removeEventListener('message', h);
+    const c = e.data.cached, m = $('#aiModel').value;
+    const need = [m, $('#aiHQ').checked ? 'ftv' : null].filter(Boolean);
+    const mb = { '6s': 136, '4s': 166, ftv: 166 };
+    const missing = need.filter(k => !c[k]);
+    const speed = e.data.threads > 1 ? `${e.data.threads} hilos` : '1 hilo';
+    const lowMem = navigator.deviceMemory && navigator.deviceMemory < 4;
+    if (lowMem) el.classList.add('bad');
+    el.textContent = (lowMem ? '⚠ Poca memoria en este equipo: podría fallar. ' : '') + (missing.length ? `Primera vez: descarga única de ${missing.reduce((a, k) => a + mb[k], 0)} MB · luego queda guardado · ${speed}` : `✓ Modelo ya descargado · ${speed}`);
+    $$('#aiModel option').forEach(o => { o.textContent = o.textContent.replace(/ ✓$/, '') + (c[o.value] ? ' ✓' : ''); });
+  };
+  w.addEventListener('message', h);
+  w.postMessage({ type: 'check' });
+}
+function separateBrowserAI() {
+  return new Promise(async (res, rej) => {
+    try {
+      let buf = S.original;
+      if (buf.sampleRate !== 44100) { busy('Preparando audio…', 'Convirtiendo a 44.1 kHz', null); buf = await resampleStereo(buf, 44100); }
+      const L = buf.getChannelData(0).slice(), R = (buf.numberOfChannels > 1 ? buf.getChannelData(1) : buf.getChannelData(0)).slice();
+      const w = getDemucsWorker();
+      const model = $('#aiModel').value, hq = $('#aiHQ').checked;
+      let cancelled = false;
+      const cancel = () => { cancelled = true; w.terminate(); demucsW = null; busy(false); rej(new Error('cancelado')); };
+      busy('IA en tu navegador', 'Preparando el modelo…', 0, cancel);
+      const h = e => {
+        const d = e.data; if (cancelled) return;
+        if (d.type === 'download') busy('Descargando modelo de IA (solo la primera vez)', `${d.label} · ${(d.got / 1e6).toFixed(0)} de ${(d.total / 1e6).toFixed(0)} MB`, d.got / d.total, cancel);
+        else if (d.type === 'status') busy('IA en tu navegador', d.text, null, cancel);
+        else if (d.type === 'warn') toast(d.text, 6000);
+        else if (d.type === 'progress') busy('Separando con IA (HT-Demucs)…', `${d.label} · bloque ${d.chunk}/${d.chunks} · quedan ~${fmtEta(d.eta)}`, d.p, cancel);
+        else if (d.type === 'done') {
+          w.removeEventListener('message', h);
+          const stems = {};
+          for (const [k, [a, b]] of Object.entries(d.stems)) {
+            let e2 = 0; for (let i = 0; i < a.length; i += 64) e2 += a[i] * a[i] + b[i] * b[i];
+            if (e2 > 1e-6 || ['vocals', 'drums', 'bass', 'other'].includes(k)) stems[k] = buildBuffer(a, b, 44100);
+          }
+          res(stems);
+        } else if (d.type === 'error') { w.removeEventListener('message', h); w.terminate(); demucsW = null; rej(new Error(d.message)); }
+      };
+      w.addEventListener('message', h);
+      w.postMessage({ type: 'run', L, R, model, hqVocals: hq, overrides: window.SONARA_MODEL_OVERRIDES || {} }, [L.buffer, R.buffer]);
+    } catch (e) { rej(e); }
+  });
+}
+const fmtEta = s => s > 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
+
+function splitStem(op, buffer) {
+  return new Promise((res, rej) => {
+    const L = buffer.getChannelData(0).slice(), R = (buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : buffer.getChannelData(0)).slice();
+    const w = new Worker('sep-worker.js');
+    const title = op === 'vocals' ? 'Separando voz principal y coros…' : 'Dividiendo batería (bombo, caja, platillos)…';
+    w.onmessage = e => {
+      const d = e.data;
+      if (d.type === 'progress') busy(title, '', d.p);
+      else if (d.type === 'done') { w.terminate(); const out = {}; for (const [k, [a, b]] of Object.entries(d.stems)) out[k] = buildBuffer(a, b, buffer.sampleRate); res(out); }
+      else if (d.type === 'error') { w.terminate(); rej(new Error(d.message)); }
+    };
+    w.onerror = e => { w.terminate(); rej(new Error(e.message)); };
+    w.postMessage({ op, L, R, sr: buffer.sampleRate }, [L.buffer, R.buffer]);
+  });
+}
+async function applyExtras(stems) {
+  if ($('#xBacking').checked && stems.vocals) {
+    const r = await splitStem('vocals', stems.vocals);
+    const en = b => { const d = b.getChannelData(0); let e = 0; for (let i = 0; i < d.length; i += 32) e += d[i] * d[i]; return e; };
+    if (en(r.backing) > 0.02 * en(stems.vocals)) { stems.vocals = r.vocals; stems.backing = r.backing; }
+    else toast('No se detectaron coros separables (voz en mono): se mantiene una sola pista de voz.', 5000);
+  }
+  if ($('#xDrums').checked && stems.drums) {
+    const r = await splitStem('drums', stems.drums);
+    delete stems.drums; Object.assign(stems, r);
+  }
+  return stems;
+}
 
 function separateLocal() {
   return new Promise((res, rej) => {
@@ -505,8 +599,12 @@ async function doSeparate(engine) {
   S.engine.pause();
   try {
     let stems;
-    if (engine === 'cloud') { const model = $('#cloudModel').value; stems = await separateCloud(model); S.engineUsed = model === 'htdemucs_6s' ? 'IA · 6 pistas' : 'IA · Demucs'; }
-    else { stems = await separateLocal(); S.engineUsed = 'Local DSP'; }
+    if (engine === 'ai') { stems = await separateBrowserAI(); S.engineUsed = 'IA local'; }
+    else if (engine === 'cloud') { const model = $('#cloudModel').value; stems = await separateCloud(model); S.engineUsed = 'IA nube'; }
+    else { stems = await separateLocal(); S.engineUsed = 'DSP rápido'; }
+    stems = await applyExtras(stems);
+    S.engineUsed += ` · ${Object.keys(stems).length} pistas`;
+    localStorage.setItem('sonara.engine', engine);
     S.stems = stems; S.separated = true; S.notes = {}; S.notesPending = {};
     busy('Analizando…', 'Acordes, tonalidad y tempo con las pistas separadas', null);
     setTracks();
@@ -516,7 +614,11 @@ async function doSeparate(engine) {
     if (S.tab === 'notes') ensureNotes();
   } catch (e) {
     busy(false);
-    if (e.message !== 'cancelado') { console.error(e); toast('✕ ' + e.message, 7000); }
+    if (e.message !== 'cancelado') {
+      console.error(e);
+      const hint = engine === 'ai' ? ' · Si tu equipo tiene poca memoria, prueba «IA en la nube» o «Rápido».' : '';
+      toast('✕ ' + e.message + hint, 9000);
+    }
   }
 }
 
@@ -870,6 +972,8 @@ function init() {
   $('#btnNew').onclick = () => { fi.value = ''; fi.click(); };
   $('#btnSeparate').onclick = openSeparate; $('#btnSeparate2').onclick = openSeparate;
   $('#sepDialog').addEventListener('close', () => { if ($('#sepDialog').returnValue === 'ok') doSeparate($('input[name=engine]:checked').value); });
+  $('#aiModel').onchange = checkAICache; $('#aiHQ').onchange = checkAICache;
+  const savedEng = localStorage.getItem('sonara.engine'); if (savedEng) { const r = $(`input[name=engine][value=${savedEng}]`); if (r) r.checked = true; }
   $('#optVocal').oninput = e => $('#optVocalV').textContent = e.target.value;
   $('#optBass').oninput = e => $('#optBassV').textContent = e.target.value;
   $('#btnSettings').onclick = () => { $('#setNotation').value = S.notation; $('#setToken').value = localStorage.getItem('sonara.token') || ''; $('#setDialog').showModal(); };

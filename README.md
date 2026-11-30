@@ -3,8 +3,14 @@
 App web estática (Netlify) para separar una canción en **voz, batería, bajo y otros instrumentos** (y con IA también **guitarra y piano**), y para ver sus **notas, acordes, tonalidad y tempo**.
 
 ## Funciones
-- **Separación local (gratis y privada):** DSP en el navegador (HPSS armónico/percusivo + máscara de canal central estéreo + bandas). 4 pistas. El audio no sale del dispositivo.
-- **Separación con IA (calidad tipo Moises):** Demucs (Hybrid Transformer) vía Replicate, a través de funciones de Netlify. 4 o 6 pistas.
+- **IA en tu navegador (recomendado):** red neuronal HT‑Demucs (Meta, MIT) ejecutada con ONNX Runtime Web en el dispositivo del usuario. Gratis, privada y sin servidor.
+  - 6 pistas: voz, batería, bajo, guitarra, piano y otros (modelo de 136 MB), o 4 pistas (166 MB).
+  - Opción **voz de máxima calidad**: añade el modelo especializado *htdemucs_ft vocals* (+166 MB, ~2× tiempo).
+  - Los modelos se descargan una sola vez desde Hugging Face (StemSplitio) y quedan guardados en la caché del navegador.
+  - Con los encabezados COOP/COEP de `netlify.toml` usa WASM multihilo (Chrome/Edge/Firefox); en Safari funciona con un hilo.
+- **Más instrumentos:** separar **coros** de la voz principal y dividir la batería en **bombo, caja/toms y platillos** (sobre las pistas limpias de la IA).
+- **IA en la nube:** Demucs vía Replicate (funciones de Netlify) para celulares o equipos lentos.
+- **Rápido (DSP):** algoritmo clásico sin descargas, para vistas previas.
 - **Mezclador:** volumen, paneo, mute/solo, presets (karaoke, solo voz, sin batería…), descarga de cada pista en WAV y de la mezcla actual.
 - **Notas:** piano roll con espectro de notas, melodía (YIN) o polifónico, pentagrama proporcional, notas sonando en tiempo real y exportación **MIDI**.
 - **Acordes:** detección automática (HMM/Viterbi sobre croma), diagramas de **guitarra** y **piano**, progresión clicable, transposición con sugerencia de cejilla, exportación TXT.
@@ -38,15 +44,22 @@ Variables opcionales: `REPLICATE_MODEL` (por defecto `cjwbw/demucs`) y `REPLICAT
 ## Estructura
 ```
 index.html, styles.css, app.js     Interfaz y reproductor
-sep-worker.js                      Separación local (Web Worker)
+demucs-worker.js                   IA local HT-Demucs (ONNX Runtime Web)
+ort/                               ONNX Runtime Web 1.31 (WASM, MIT)
+sep-worker.js                      DSP rápido + división de coros y batería
 analysis-worker.js                 Acordes, tonalidad, tempo y notas (Web Worker)
 mp3-worker.js + vendor-lame.min.js Compresión MP3 antes de subir a la nube
 netlify/functions/                 separate · status · stem (proxy Replicate)
 netlify/lib/shared.mjs             Utilidades comunes de las funciones
 ```
 
+## Rendimiento de la IA local
+- Una canción de 4 min se procesa en ~32 bloques de 7.8 s. En un portátil moderno con varios hilos tarda ~1–4 min; con un solo hilo, más.
+- Necesita ~1.5–2 GB de RAM libres. En celulares usa «IA en la nube».
+
 ## Límites a tener en cuenta
-- La separación local es aproximada: funciona mejor con voz centrada en mezclas estéreo; en archivos mono no puede aislar la voz.
+- El modo «Rápido (DSP)» es aproximado: no usa IA y no aísla bien la voz.
+- La división de coros usa la imagen estéreo: si la voz está grabada en mono, no hay coros separables.
 - Para la nube, la canción se comprime a MP3 para caber en el límite de ~6 MB de las funciones (hasta ~20 min).
 - Los acordes y notas polifónicas son estimaciones automáticas; la melodía de la pista de voz es la detección más precisa.
 - El cambio de velocidad también cambia el tono (como un vinilo).

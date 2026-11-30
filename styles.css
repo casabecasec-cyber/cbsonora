@@ -180,6 +180,14 @@ select{background:#192238;border:1px solid var(--line2);border-radius:9px;paddin
 .engine span{color:var(--tx2);font-size:13.5px}
 .engine em{font-style:normal;font-size:12.5px;color:var(--a1)}
 .engine em.bad{color:var(--warn)}
+.engine .tag{font-style:normal;font-size:11px;font-weight:700;background:var(--grad);color:#07101c;padding:2px 7px;border-radius:999px;margin-left:6px;vertical-align:2px}
+.engine label.sub{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--tx2);cursor:pointer}
+.engine label.sub input{margin-top:3px}
+.extras{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border:1px dashed var(--line2);border-radius:14px;margin-bottom:8px;font-size:13.5px;color:var(--tx2)}
+.extras>b{color:var(--tx);font-size:14px}
+.extras label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.extras input{accent-color:var(--a1)}
+.dlg{max-height:calc(100vh - 30px);overflow:auto}
 .adv{margin:6px 0 4px;color:var(--tx2);font-size:13.5px}
 .adv summary{cursor:pointer}
 .adv label{display:flex;gap:8px;align-items:center;margin-top:10px}

@@ -89,6 +89,7 @@
         <button data-preset="nodrums">Sin batería</button>
         <button data-preset="nobass">Sin bajo</button>
         <button data-preset="rhythm">Solo ritmo</button>
+        <button data-preset="leadonly">Solo voz principal</button>
       </div>
       <div class="stems" id="stems"></div>
       <div class="sep-banner card" id="sepBanner">
@@ -182,30 +183,47 @@
     <h2>Separar pistas</h2>
     <p class="muted">Elige el motor de separación.</p>
     <div class="engines">
-      <label class="engine">
-        <input type="radio" name="engine" value="local" checked>
+      <label class="engine rec">
+        <input type="radio" name="engine" value="ai" checked>
         <div>
-          <b>⚡ Local · en tu navegador</b>
-          <span>Rápido, gratis y privado. Algoritmo DSP (armónico/percusivo + canal central). Ideal para practicar y sacar acordes; la separación es más aproximada que la IA.</span>
-          <em>4 pistas: voz · batería · bajo · otros</em>
+          <b>✦ IA en tu navegador · HT‑Demucs <i class="tag">Recomendado</i></b>
+          <span>Red neuronal profesional (la misma familia que usan Moises y UVR), ejecutada en tu equipo: gratis, privada y sin servidor. Voz limpia y separación real de instrumentos.</span>
+          <select id="aiModel">
+            <option value="6s">6 pistas · voz, batería, bajo, guitarra, piano y otros</option>
+            <option value="4s">4 pistas · voz, batería, bajo y otros (algo mejor en voz)</option>
+          </select>
+          <label class="sub"><input type="checkbox" id="aiHQ"> Voz de máxima calidad (modelo especializado htdemucs_ft · ~2× tiempo)</label>
+          <em id="aiStatus">Comprobando…</em>
         </div>
       </label>
       <label class="engine">
         <input type="radio" name="engine" value="cloud">
         <div>
-          <b>✦ IA en la nube · Demucs</b>
-          <span>Calidad tipo Moises (red neuronal Hybrid Transformer Demucs). Requiere token de Replicate y tarda ~1–3 min.</span>
+          <b>☁ IA en la nube · Replicate</b>
+          <span>El mismo tipo de modelo, procesado en servidores con GPU. Útil en celulares o equipos lentos. Requiere token de Replicate.</span>
           <select id="cloudModel">
-            <option value="htdemucs">4 pistas · htdemucs (recomendado)</option>
-            <option value="htdemucs_ft">4 pistas · htdemucs_ft (mejor, ~4× más lento)</option>
             <option value="htdemucs_6s">6 pistas · + guitarra y piano</option>
+            <option value="htdemucs">4 pistas · htdemucs</option>
+            <option value="htdemucs_ft">4 pistas · htdemucs_ft (mejor voz, más lento)</option>
           </select>
           <em id="cloudStatus">Comprobando configuración…</em>
         </div>
       </label>
+      <label class="engine">
+        <input type="radio" name="engine" value="local">
+        <div>
+          <b>⚡ Rápido · DSP clásico</b>
+          <span>Instantáneo y sin descargas, pero aproximado (sin IA). Sirve para una vista previa o para sacar acordes.</span>
+        </div>
+      </label>
+    </div>
+    <div class="extras">
+      <b>Más instrumentos</b>
+      <label><input type="checkbox" id="xBacking"> Separar <b>coros</b> de la voz principal</label>
+      <label><input type="checkbox" id="xDrums"> Dividir la batería en <b>bombo</b>, <b>caja y toms</b> y <b>platillos</b></label>
     </div>
     <details class="adv">
-      <summary>Ajustes del modo local</summary>
+      <summary>Ajustes del modo DSP rápido</summary>
       <label>Enfoque de voz <input type="range" id="optVocal" min="2" max="16" step="1" value="8"><b id="optVocalV">8</b></label>
       <label>Corte de bajo (Hz) <input type="range" id="optBass" min="120" max="350" step="10" value="220"><b id="optBassV">220</b></label>
     </details>
